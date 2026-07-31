@@ -1,0 +1,5 @@
+[build]
+# The repository lives on a removable volume that creates AppleDouble (._*)
+# metadata files. Tauri scans generated permission files in Cargo's target
+# directory, so build outside the volume on the local APFS filesystem.
+target-dir = "/Users/ifan/Library/Caches/LyricsRoller/cargo-target"
