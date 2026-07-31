@@ -47,6 +47,7 @@ pub fn parse_srt(contents: &str) -> Result<Vec<Cue>> {
                 start_ms,
                 end_ms,
                 lines: text_lines,
+                translation_lines: Vec::new(),
             });
         }
     }
@@ -89,6 +90,7 @@ pub fn parse_ass(contents: &str) -> Result<Vec<Cue>> {
                 start_ms,
                 end_ms,
                 lines,
+                translation_lines: Vec::new(),
             });
         }
     }

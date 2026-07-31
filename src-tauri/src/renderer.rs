@@ -1,4 +1,4 @@
-use crate::model::{Alignment, Project, RenderFrame, RenderItem};
+use crate::model::{Alignment, Cue, Project, RenderFrame, RenderItem, TranslationLayout};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -117,16 +117,20 @@ pub fn generate_ass(project: &Project) -> String {
             .map(|group| group.start_ms)
             .unwrap_or(project.canvas.duration_ms)
             .max(segment_start + 1);
-        let positions_start = layout_positions(&groups, active_index, focus_y, row_height);
-        let next_active_index = (active_index + 1).min(groups.len() - 1);
-        let positions_end = layout_positions(&groups, next_active_index, focus_y, row_height);
+        // At a segment boundary the layout should move from the previous
+        // active group into the current one. The old implementation animated
+        // current -> next at the start of the segment, which made the first
+        // cue jump away immediately after appearing.
+        let previous_active_index = active_index.saturating_sub(1);
+        let positions_start = layout_positions(&groups, previous_active_index, focus_y, row_height);
+        let positions_end = layout_positions(&groups, active_index, focus_y, row_height);
         for group_index in active_index.saturating_sub(4)..=(active_index + 4).min(groups.len() - 1)
         {
             let group = &groups[group_index];
             let y_start = positions_start[group_index];
             let y_end = positions_end[group_index];
             let is_active = group_index == active_index;
-            let alpha = if is_active {
+            let alpha = if is_active && transition == 0 {
                 "00".to_string()
             } else {
                 alpha_hex(1.0 - style.inactive_opacity)
@@ -136,7 +140,7 @@ pub fn generate_ass(project: &Project) -> String {
             } else {
                 format!("\\c{}", ass_rgb(&style.inactive_color))
             };
-            let scale = if is_active {
+            let scale = if is_active && transition == 0 {
                 style.active_scale * 100.0
             } else {
                 100.0
@@ -149,12 +153,7 @@ pub fn generate_ass(project: &Project) -> String {
                     Alignment::Center => width as f32 / 2.0,
                     Alignment::Right => width as f32 * 0.9,
                 };
-                let transition_tag = if is_active {
-                    format!(
-                        "\\t(0,{transition},\\fscx100\\fscy100\\alpha&H{}&)",
-                        alpha_hex(1.0 - style.inactive_opacity)
-                    )
-                } else if group_index == active_index + 1 {
+                let transition_tag = if is_active && transition > 0 {
                     format!(
                         "\\t(0,{transition},\\fscx{:.0}\\fscy{:.0}\\alpha&H00&)",
                         style.active_scale * 100.0,
@@ -195,9 +194,36 @@ fn groups(project: &Project) -> Vec<Group> {
                 .map(|cue| cue.end_ms)
                 .max()
                 .unwrap_or(start_ms + 1),
-            lines: cues.into_iter().flat_map(|cue| cue.lines.clone()).collect(),
+            lines: cues
+                .into_iter()
+                .flat_map(|cue| display_lines(cue, project))
+                .collect(),
         })
         .collect()
+}
+
+fn display_lines(cue: &Cue, project: &Project) -> Vec<String> {
+    let original = cue
+        .lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    let translation = cue
+        .translation_lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    if translation.is_empty() {
+        return original;
+    }
+    match project.translation_settings.layout {
+        TranslationLayout::Original => original,
+        TranslationLayout::OriginalTranslation => original.into_iter().chain(translation).collect(),
+        TranslationLayout::TranslationOriginal => translation.into_iter().chain(original).collect(),
+        TranslationLayout::Translation => translation,
+    }
 }
 
 fn active_index(groups: &[Group], timestamp_ms: u64) -> usize {
@@ -293,5 +319,33 @@ mod tests {
         assert!(ass.contains("\\clip("));
         assert!(ass.contains("\\c&HE6D7D0&"));
         assert!(ass.contains("[V4+ Styles]"));
+    }
+
+    #[test]
+    fn generated_ass_keeps_first_active_cue_visible() {
+        let mut project = Project::default();
+        project.cues[0].start_ms = 17_250;
+        project.cues[0].end_ms = 20_899;
+        project.cues[1].start_ms = 20_900;
+        project.cues[1].end_ms = 24_699;
+        let ass = generate_ass(&project);
+
+        assert!(ass.contains("Dialogue: 0,0:00:17.25,0:00:20.90"));
+        assert!(ass.contains("\\t(0,220,\\fscx114\\fscy114\\alpha&H00&)"));
+        assert!(!ass.contains("\\t(0,220,\\fscx100\\fscy100\\alpha&H73&)"));
+    }
+
+    #[test]
+    fn frame_respects_translation_layout() {
+        let mut project = Project::default();
+        project.cues[0].translation_lines = vec!["中文翻译".into()];
+        project.translation_settings.layout = TranslationLayout::OriginalTranslation;
+        let frame = render_frame(&project, 1_000);
+        assert_eq!(frame.items[0].text, "导入音频或字幕，开始制作滚动歌词");
+        assert_eq!(frame.items[1].text, "中文翻译");
+
+        project.translation_settings.layout = TranslationLayout::Translation;
+        let frame = render_frame(&project, 1_000);
+        assert_eq!(frame.items[0].text, "中文翻译");
     }
 }

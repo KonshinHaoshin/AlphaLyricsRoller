@@ -10,10 +10,11 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
+    time::Instant,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, Command},
     sync::Mutex,
 };
@@ -217,6 +218,8 @@ pub async fn export_video(
             .to_string()
     })?;
     ensure_ass_filter(&ffmpeg).await?;
+    let use_videotoolbox = matches!(project.export_settings.format, ExportFormat::Mov)
+        && has_encoder(&ffmpeg, "prores_videotoolbox").await;
     let task_id = Uuid::new_v4().to_string();
     let temp_dir = app_data_dir(&app).map_err(display_error)?.join("exports");
     tokio::fs::create_dir_all(&temp_dir)
@@ -244,11 +247,17 @@ pub async fn export_video(
         command.arg("-i").arg(project.audio_path.as_ref().unwrap());
     }
     let ass_file = escape_filter_path(&ass_path);
-    let mut filter = format!("[0:v]ass=filename='{ass_file}':alpha=1,format=rgba[v]");
+    let filter_pixel_format = if matches!(project.export_settings.format, ExportFormat::Webm) {
+        "yuva420p"
+    } else {
+        "rgba"
+    };
+    let mut filter =
+        format!("[0:v]ass=filename='{ass_file}':alpha=1,format={filter_pixel_format}[v]");
     if let Some(font_path) = &project.lyric_style.font_path {
         if let Some(parent) = Path::new(font_path).parent() {
             filter = format!(
-                "[0:v]ass=filename='{ass_file}':fontsdir='{}':alpha=1,format=rgba[v]",
+                "[0:v]ass=filename='{ass_file}':fontsdir='{}':alpha=1,format={filter_pixel_format}[v]",
                 escape_filter_path(parent)
             );
         }
@@ -263,14 +272,27 @@ pub async fn export_video(
     }
     match project.export_settings.format {
         ExportFormat::Mov => {
-            command.args([
-                "-c:v",
-                "prores_ks",
-                "-profile:v",
-                "4",
-                "-pix_fmt",
-                "yuva444p10le",
-            ]);
+            if use_videotoolbox {
+                command.args([
+                    "-c:v",
+                    "prores_videotoolbox",
+                    "-profile:v",
+                    "4444",
+                    "-pix_fmt",
+                    "yuva444p10le",
+                    "-allow_sw",
+                    "1",
+                ]);
+            } else {
+                command.args([
+                    "-c:v",
+                    "prores_ks",
+                    "-profile:v",
+                    "4",
+                    "-pix_fmt",
+                    "yuva444p10le",
+                ]);
+            }
             if include_audio {
                 command.args(["-c:a", "pcm_s16le"]);
             }
@@ -283,32 +305,96 @@ pub async fn export_video(
                 "yuva420p",
                 "-auto-alt-ref",
                 "0",
+                "-row-mt",
+                "1",
+                "-cpu-used",
+                "4",
+                "-deadline",
+                "good",
+                "-threads",
+                "0",
                 "-b:v",
                 "0",
                 "-crf",
                 "20",
             ]);
+            command.args(["-metadata:s:v:0", "alpha_mode=1"]);
             if include_audio {
                 command.args(["-c:a", "libopus", "-b:a", "192k"]);
             }
         }
     }
     command
+        .arg("-progress")
+        .arg("pipe:1")
+        .arg("-nostats")
         .arg(&output)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let child = command
+    let mut process = command
         .spawn()
         .map_err(|error| format!("无法启动 FFmpeg 导出：{error}"))?;
-    let child = Arc::new(Mutex::new(child));
+    let progress_stdout = process.stdout.take();
+    let child = Arc::new(Mutex::new(process));
     tasks.0.lock().await.insert(task_id.clone(), child.clone());
-    emit_task(&app, &task_id, "running", "正在渲染透明字幕层…", 5, None);
+    let format = project.export_settings.format;
+    let encoder_label = if matches!(format, ExportFormat::Mov) && use_videotoolbox {
+        "Apple 硬件编码"
+    } else if matches!(format, ExportFormat::Webm) {
+        "VP9 快速编码"
+    } else {
+        "软件编码"
+    };
+    emit_task(
+        &app,
+        &task_id,
+        "running",
+        &format!(
+            "正在导出 {}（{}）…",
+            export_format_label(format),
+            encoder_label
+        ),
+        5,
+        None,
+    );
 
     let state = tasks.0.clone();
     let app_for_task = app.clone();
     let id_for_task = task_id.clone();
+    let duration_us = project.canvas.duration_ms.saturating_mul(1_000);
     tauri::async_runtime::spawn(async move {
+        let mut last_emit = Instant::now();
+        let mut out_time_us = 0u64;
+        let mut speed = 0.0f64;
+        if let Some(stdout) = progress_stdout {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Some(value) = line.strip_prefix("out_time_us=") {
+                    out_time_us = value.parse::<u64>().unwrap_or(out_time_us);
+                } else if let Some(value) = line.strip_prefix("speed=") {
+                    speed = value.trim_end_matches('x').parse::<f64>().unwrap_or(speed);
+                }
+                if line == "progress=end"
+                    || (last_emit.elapsed().as_millis() >= 350 && out_time_us > 0)
+                {
+                    let progress = export_progress(out_time_us, duration_us);
+                    emit_export_progress(
+                        &app_for_task,
+                        &id_for_task,
+                        format,
+                        progress,
+                        out_time_us,
+                        duration_us,
+                        speed,
+                    );
+                    last_emit = Instant::now();
+                }
+                if line == "progress=end" {
+                    break;
+                }
+            }
+        }
         let status = child.lock().await.wait().await;
         let event = match status {
             Ok(status) if status.success() => TaskEvent {
@@ -355,6 +441,80 @@ pub async fn cancel_export(tasks: State<'_, ExportTasks>, task_id: String) -> Re
         .await
         .map_err(|error| format!("无法取消导出：{error}"));
     result
+}
+
+fn export_format_label(format: ExportFormat) -> &'static str {
+    match format {
+        ExportFormat::Mov => "MOV",
+        ExportFormat::Webm => "WebM",
+    }
+}
+
+async fn has_encoder(ffmpeg: &Path, encoder: &str) -> bool {
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .await;
+    let Ok(output) = output else {
+        return false;
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(encoder))
+}
+
+fn export_progress(out_time_us: u64, duration_us: u64) -> u8 {
+    if duration_us == 0 {
+        return 5;
+    }
+    ((out_time_us as f64 / duration_us as f64) * 100.0)
+        .round()
+        .clamp(5.0, 99.0) as u8
+}
+
+fn format_eta(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    if total >= 60 {
+        format!("{}分{:02}秒", total / 60, total % 60)
+    } else {
+        format!("{}秒", total)
+    }
+}
+
+fn emit_export_progress(
+    app: &AppHandle,
+    task_id: &str,
+    format: ExportFormat,
+    progress: u8,
+    out_time_us: u64,
+    duration_us: u64,
+    speed: f64,
+) {
+    let remaining = if speed > 0.0 && duration_us > out_time_us {
+        format_eta((duration_us - out_time_us) as f64 / 1_000_000.0 / speed)
+    } else {
+        "计算中".into()
+    };
+    let speed_label = if speed > 0.0 {
+        format!(" · {:.1}x", speed)
+    } else {
+        String::new()
+    };
+    let _ = app.emit(
+        "export-progress",
+        TaskEvent {
+            task_id: task_id.into(),
+            status: "running".into(),
+            message: format!(
+                "正在导出 {} · 剩余 {}{}",
+                export_format_label(format),
+                remaining,
+                speed_label
+            ),
+            progress,
+            output_path: None,
+        },
+    );
 }
 
 fn emit_task(

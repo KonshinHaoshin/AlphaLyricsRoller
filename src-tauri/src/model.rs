@@ -8,6 +8,8 @@ pub struct Cue {
     pub start_ms: u64,
     pub end_ms: u64,
     pub lines: Vec<String>,
+    #[serde(default)]
+    pub translation_lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,10 +74,39 @@ pub struct Project {
     pub cues: Vec<Cue>,
     pub lyric_style: LyricStyle,
     pub export_settings: ExportSettings,
+    #[serde(default)]
+    pub translation_settings: TranslationSettings,
     #[serde(default = "default_preview_background")]
     pub preview_background: String,
     #[serde(default = "default_preview_custom_color")]
     pub preview_custom_color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationSettings {
+    pub source_language: String,
+    pub target_language: String,
+    pub layout: TranslationLayout,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TranslationLayout {
+    Original,
+    OriginalTranslation,
+    TranslationOriginal,
+    Translation,
+}
+
+impl Default for TranslationSettings {
+    fn default() -> Self {
+        Self {
+            source_language: "auto".into(),
+            target_language: "zh".into(),
+            layout: TranslationLayout::OriginalTranslation,
+        }
+    }
 }
 
 fn default_preview_background() -> String {
@@ -124,18 +155,21 @@ impl Default for Project {
                     start_ms: 0,
                     end_ms: 3_200,
                     lines: vec!["导入音频或字幕，开始制作滚动歌词".into()],
+                    translation_lines: Vec::new(),
                 },
                 Cue {
                     id: Uuid::new_v4(),
                     start_ms: 3_600,
                     end_ms: 6_800,
                     lines: vec!["当前句会高亮并自然滚动".into()],
+                    translation_lines: Vec::new(),
                 },
                 Cue {
                     id: Uuid::new_v4(),
                     start_ms: 7_200,
                     end_ms: 10_000,
                     lines: vec!["透明 MOV 与 WebM 随时导出".into()],
+                    translation_lines: Vec::new(),
                 },
             ],
             lyric_style: LyricStyle {
@@ -161,6 +195,7 @@ impl Default for Project {
                 include_audio: true,
                 output_path: None,
             },
+            translation_settings: TranslationSettings::default(),
             preview_background: default_preview_background(),
             preview_custom_color: default_preview_custom_color(),
         }

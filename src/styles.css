@@ -88,7 +88,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .editor-section { display: grid; gap: 11px; padding: 18px 20px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .section-label { margin-bottom: 2px; }
 .editor-section label { display: grid; gap: 6px; color: #9dafca; font-size: 11px; font-weight: 650; }
-.editor-section input:not([type="range"]):not([type="color"]), .editor-section textarea { width: 100%; padding: 8px 9px; color: #e8eef9; background: #101a2e; border: 1px solid #2b3b5d; border-radius: 6px; }
+.editor-section input:not([type="range"]):not([type="color"]):not([type="checkbox"]), .editor-section textarea { width: 100%; padding: 8px 9px; color: #e8eef9; background: #101a2e; border: 1px solid #2b3b5d; border-radius: 6px; }
 .editor-section textarea { resize: vertical; line-height: 1.5; }
 .editor-section input[type="color"] { width: 100%; height: 30px; padding: 2px; background: #101a2e; border: 1px solid #2b3b5d; border-radius: 6px; }
 .editor-section input[type="range"] { width: 100%; margin: 1px 0 0; accent-color: #ec4899; }
@@ -214,11 +214,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .inspector-head { border-bottom-color: var(--border); }
 .inspector-head svg { color: #9aa7ba; }
 .editor-section { border-bottom-color: var(--border); }
-.editor-section input:not([type="range"]):not([type="color"]), .editor-section textarea { color: var(--text); background: var(--surface-input); border-color: #343b47; }
-.editor-section input:not([type="range"]):not([type="color"]):hover, .editor-section textarea:hover { border-color: var(--border-strong); }
-.editor-section input:not([type="range"]):not([type="color"]):focus, .editor-section textarea:focus { background: #20252d; border-color: var(--accent); }
+.editor-section input:not([type="range"]):not([type="color"]):not([type="checkbox"]), .editor-section textarea { color: var(--text); background: var(--surface-input); border-color: #343b47; }
+.editor-section input:not([type="range"]):not([type="color"]):not([type="checkbox"]):hover, .editor-section textarea:hover { border-color: var(--border-strong); }
+.editor-section input:not([type="range"]):not([type="color"]):not([type="checkbox"]):focus, .editor-section textarea:focus { background: #20252d; border-color: var(--accent); }
 .editor-section input[type="color"] { background: var(--surface-input); border-color: #343b47; }
 .editor-section input[type="range"] { accent-color: var(--accent); }
+.checkbox { min-width: 0; white-space: nowrap; }
+.checkbox input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 auto; margin: 0; padding: 0; background: transparent; border: 0; border-radius: 3px; accent-color: var(--accent); }
 .small-button { color: #c4cad3; background: #20252d; border-color: #363d49; }
 .small-button:hover { background: #292f38; }
 .align-row button, .format-select button { background: var(--surface-raised); border-color: #343b47; }
@@ -230,6 +232,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 .toast { color: #e7ebf2; background: #242a34; border-color: #414b5c; box-shadow: 0 12px 28px rgba(0,0,0,.28); }
 .toast.error { color: #fff2f2; background: #49262c; border-color: #bd626d; }
+.task-percent { min-width: 3.5em; color: #b9c8f1; font-variant-numeric: tabular-nums; text-align: right; }
 
 @media (max-width: 1180px) {
   .topbar { gap: 12px; padding: 0 16px; }
@@ -238,3 +241,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .top-actions { gap: 6px; }
   .button { padding-right: 10px; padding-left: 10px; }
 }
+
+.translation-section .section-label { display: flex; align-items: center; gap: 6px; }
+.editor-section select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 9px;
+  color: var(--text);
+  background: var(--surface-input);
+  border: 1px solid #343b47;
+  border-radius: 6px;
+}
+.editor-section select:hover { border-color: var(--border-strong); }
+.editor-section select:focus { background: #20252d; border-color: var(--accent); outline: 2px solid #91a8ee; outline-offset: 2px; }
+.translation-actions .small-button { flex: 1 1 0; justify-content: center; min-height: 34px; }

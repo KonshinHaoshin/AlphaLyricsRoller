@@ -3,16 +3,27 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
-  AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, Download, FileAudio,
-  FilePlus2, FileText, FolderOpen, LoaderCircle, Music2, Pause, Play, Plus,
-  Save, Scissors, Settings2, Trash2
+  AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, Download, Eraser, FileAudio,
+  FilePlus2, FileText, FolderOpen, Languages, LoaderCircle, Music2, Pause, Play, Plus,
+  Save, Scissors, Settings2, Trash2, Upload
 } from "lucide-react";
 import { formatTime, parseTime } from "./lib/time";
-import type { AudioInfo, Cue, ModelStatus, Project, PreviewBackground, RenderFrame, RenderItem, TaskEvent } from "./types";
+import type { AudioInfo, Cue, ModelStatus, Project, PreviewBackground, RenderFrame, RenderItem, TaskEvent, TranslationLayout } from "./types";
 
 const newCue = (startMs = 0): Cue => ({
-  id: crypto.randomUUID(), startMs, endMs: startMs + 2800, lines: ["新歌词"]
+  id: crypto.randomUUID(), startMs, endMs: startMs + 2800, lines: ["新歌词"], translationLines: []
 });
+
+function displayLines(cue: Cue, layout: TranslationLayout): string[] {
+  const original = cue.lines.filter((line) => line.trim().length > 0);
+  const translation = cue.translationLines.filter((line) => line.trim().length > 0);
+  if (!translation.length) return original;
+  if (layout === "original") return original;
+  if (layout === "translation") return translation;
+  return layout === "translation-original"
+    ? [...translation, ...original]
+    : [...original, ...translation];
+}
 
 function buildPreviewFrame(project: Project, timestampMs: number): RenderFrame {
   const grouped = new Map<number, Cue[]>();
@@ -25,7 +36,7 @@ function buildPreviewFrame(project: Project, timestampMs: number): RenderFrame {
     id: cues[0].id,
     startMs,
     endMs: Math.max(...cues.map((cue) => cue.endMs)),
-    lines: cues.flatMap((cue) => cue.lines)
+    lines: cues.flatMap((cue) => displayLines(cue, project.translationSettings.layout))
   }));
   if (!groups.length) return { timestampMs, activeGroupId: null, items: [] };
 
@@ -174,6 +185,35 @@ export default function App() {
     } catch (reason) { showError(reason); }
   }
 
+  async function importTranslationSubtitles() {
+    const picked = await open({ multiple: false, filters: [{ name: "译文字幕", extensions: ["srt", "ass", "ssa"] }] });
+    if (typeof picked !== "string") return;
+    try {
+      const translated = await invoke<Cue[]>("parse_subtitle_file", { path: picked });
+      updateProject((previous) => ({
+        ...previous,
+        cues: previous.cues.map((cue) => {
+          const match = translated
+            .map((candidate) => {
+              const overlap = Math.max(0, Math.min(cue.endMs, candidate.endMs) - Math.max(cue.startMs, candidate.startMs));
+              const distance = Math.abs(cue.startMs - candidate.startMs);
+              return { candidate, score: overlap > 0 ? overlap + 1_000_000 : -distance };
+            })
+            .sort((left, right) => right.score - left.score)[0];
+          return match && match.score > -1500
+            ? { ...cue, translationLines: [...match.candidate.lines] }
+            : cue;
+        })
+      }));
+      showNotice("已按时间轴合并译文字幕。现在可以在右侧选择双语排列方式。");
+    } catch (reason) { showError(reason); }
+  }
+
+  function clearTranslations() {
+    updateProject((previous) => ({ ...previous, cues: previous.cues.map((cue) => ({ ...cue, translationLines: [] })) }));
+    showNotice("已清除全部译文。原文字幕保持不变。");
+  }
+
   async function importAudio() {
     const picked = await open({ multiple: false, filters: [{ name: "音频", extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg"] }] });
     if (typeof picked !== "string") return;
@@ -245,7 +285,7 @@ export default function App() {
     try {
       const exportProject = { ...project, exportSettings: { ...project.exportSettings, outputPath: path } };
       const taskId = await invoke<string>("export_video", { project: exportProject });
-      setTask({ taskId, status: "running", message: "正在渲染透明字幕层…", progress: 5 });
+      setTask({ taskId, status: "running", message: "正在准备透明视频导出…", progress: 5 });
     } catch (reason) { showError(reason); }
   }
 
@@ -284,11 +324,15 @@ export default function App() {
     const halfway = Math.ceil(text.length / 2);
     const left = text.slice(0, halfway).trim() || text;
     const right = text.slice(halfway).trim() || text;
-    const next = { ...selectedCue, id: crypto.randomUUID(), startMs: currentMs, lines: right.split("\n") };
+    const translationText = selectedCue.translationLines.join("\n");
+    const translationHalfway = Math.ceil(translationText.length / 2);
+    const leftTranslation = translationText ? translationText.slice(0, translationHalfway).trim() : "";
+    const rightTranslation = translationText ? translationText.slice(translationHalfway).trim() : "";
+    const next = { ...selectedCue, id: crypto.randomUUID(), startMs: currentMs, lines: right.split("\n"), translationLines: rightTranslation ? rightTranslation.split("\n") : [] };
     updateProject((previous) => ({
       ...previous,
       cues: previous.cues.flatMap((cue) => cue.id === selectedCue.id
-        ? [{ ...cue, endMs: currentMs, lines: left.split("\n") }, next] : [cue])
+        ? [{ ...cue, endMs: currentMs, lines: left.split("\n"), translationLines: leftTranslation ? leftTranslation.split("\n") : [] }, next] : [cue])
     }));
     setSelectedCueId(next.id);
   }
@@ -301,7 +345,7 @@ export default function App() {
     updateProject((previous) => ({
       ...previous,
       cues: previous.cues.filter((cue) => cue.id !== next.id).map((cue) => cue.id === selectedCue.id
-        ? { ...cue, endMs: Math.max(cue.endMs, next.endMs), lines: [...cue.lines, ...next.lines] } : cue)
+        ? { ...cue, endMs: Math.max(cue.endMs, next.endMs), lines: [...cue.lines, ...next.lines], translationLines: [...cue.translationLines, ...next.translationLines] } : cue)
     }));
   }
 
@@ -374,6 +418,7 @@ export default function App() {
       <aside className="inspector" aria-label="属性检查器">
         <div className="inspector-head"><Settings2 size={18} /><h2>{selectedCue ? "字幕编辑" : "样式与导出"}</h2></div>
         {selectedCue && <CueEditor cue={selectedCue} onUpdate={updateSelected} onDelete={removeSelected} onSplit={splitSelected} onMerge={mergeWithNext} />}
+        <TranslationEditor project={project} updateProject={updateProject} onImport={importTranslationSubtitles} onClear={clearTranslations} />
         <StyleEditor project={project} updateProject={updateProject} />
         <PreviewBackground project={project} updateProject={updateProject} />
         <ExportSettings project={project} updateProject={updateProject} />
@@ -381,7 +426,7 @@ export default function App() {
     </main>
 
     {(notice || error || task?.status === "running") && <div className={"toast " + (error ? "error" : "")} role={error ? "alert" : "status"} aria-live="polite">
-      {error ? <><strong>需要处理</strong><span>{error}</span><button onClick={() => setError("")}>关闭</button></> : task?.status === "running" ? <><LoaderCircle className="spin" size={17} /><span>{task.message}</span>{task.taskId !== "transcribe" && <button onClick={() => invoke("cancel_export", { taskId: task.taskId }).catch(showError)}>取消</button>}</> : <span>{notice}</span>}
+      {error ? <><strong>需要处理</strong><span>{error}</span><button onClick={() => setError("")}>关闭</button></> : task?.status === "running" ? <><LoaderCircle className="spin" size={17} /><span>{task.message}</span><strong className="task-percent">{task.progress}%</strong>{task.taskId !== "transcribe" && <button onClick={() => invoke("cancel_export", { taskId: task.taskId }).catch(showError)}>取消</button>}</> : <span>{notice}</span>}
     </div>}
   </div>;
 }
@@ -396,7 +441,36 @@ function CueEditor({ cue, onUpdate, onDelete, onSplit, onMerge }: { cue: Cue; on
     <label>开始时间<input className="mono" key={cue.id + "-start"} defaultValue={formatTime(cue.startMs)} onBlur={(event) => updateTime("startMs", event.target.value)} /></label>
     <label>结束时间<input className="mono" key={cue.id + "-end"} defaultValue={formatTime(cue.endMs)} onBlur={(event) => updateTime("endMs", event.target.value)} /></label>
     <label>歌词文本<textarea value={cue.lines.join("\n")} rows={4} onChange={(event) => onUpdate({ lines: event.target.value.split("\n") })} /></label>
+    <label>译文（可选）<textarea value={cue.translationLines.join("\n")} rows={3} placeholder="可导入译文 SRT，也可以直接编辑" onChange={(event) => onUpdate({ translationLines: event.target.value.split("\n") })} /></label>
     <div className="editor-actions"><button className="small-button" onClick={onSplit}><Scissors size={15} />按播放头拆分</button><button className="small-button" onClick={onMerge}><ChevronDown size={15} />与下一条合并</button><button className="small-button destructive" onClick={onDelete}><Trash2 size={15} />删除</button></div>
+  </section>;
+}
+
+function TranslationEditor({ project, updateProject, onImport, onClear }: { project: Project; updateProject: (updater: (previous: Project) => Project) => void; onImport: () => void; onClear: () => void }) {
+  const settings = project.translationSettings;
+  const patch = (value: Partial<Project["translationSettings"]>) => updateProject((previous) => ({ ...previous, translationSettings: { ...previous.translationSettings, ...value } }));
+  const hasTranslations = project.cues.some((cue) => cue.translationLines.length > 0);
+  return <section className="editor-section translation-section">
+    <span className="section-label"><Languages size={13} />翻译与双语</span>
+    <div className="field-pair">
+      <label>原文语言<select value={settings.sourceLanguage} onChange={(event) => patch({ sourceLanguage: event.target.value })}>
+        <option value="auto">自动检测</option><option value="en">英语</option><option value="zh">中文</option><option value="ja">日语</option><option value="ko">韩语</option>
+      </select></label>
+      <label>目标语言<select value={settings.targetLanguage} onChange={(event) => patch({ targetLanguage: event.target.value })}>
+        <option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option><option value="ko">韩语</option>
+      </select></label>
+    </div>
+    <label>显示方式<select value={settings.layout} onChange={(event) => patch({ layout: event.target.value as TranslationLayout })}>
+      <option value="original">仅显示原文</option>
+      <option value="original-translation">原文在上，译文在下</option>
+      <option value="translation-original">译文在上，原文在下</option>
+      <option value="translation">仅显示译文</option>
+    </select></label>
+    <div className="editor-actions translation-actions">
+      <button className="small-button" onClick={onImport}><Upload size={14} />导入译文 SRT / ASS</button>
+      <button className="small-button" onClick={onClear} disabled={!hasTranslations}><Eraser size={14} />清除译文</button>
+    </div>
+    <p className="export-note">按开始/结束时间自动匹配译文；也可以直接在选中字幕中编辑。语言选项会保存到项目，当前版本不会把歌词上传到第三方翻译服务。</p>
   </section>;
 }
 

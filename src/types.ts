@@ -1,12 +1,14 @@
 export type Alignment = "left" | "center" | "right";
 export type ExportFormat = "mov" | "webm";
 export type PreviewBackground = "dark" | "black" | "white" | "checkerboard" | "custom";
+export type TranslationLayout = "original" | "original-translation" | "translation-original" | "translation";
 
 export interface Cue {
   id: string;
   startMs: number;
   endMs: number;
   lines: string[];
+  translationLines: string[];
 }
 
 export interface Project {
@@ -33,6 +35,11 @@ export interface Project {
     transitionMs: number;
   };
   exportSettings: { format: ExportFormat; includeAudio: boolean; outputPath?: string | null };
+  translationSettings: {
+    sourceLanguage: string;
+    targetLanguage: string;
+    layout: TranslationLayout;
+  };
   previewBackground: PreviewBackground;
   previewCustomColor: string;
 }
