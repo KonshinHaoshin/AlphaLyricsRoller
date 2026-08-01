@@ -255,3 +255,33 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .editor-section select:hover { border-color: var(--border-strong); }
 .editor-section select:focus { background: #20252d; border-color: var(--accent); outline: 2px solid #91a8ee; outline-offset: 2px; }
 .translation-actions .small-button { flex: 1 1 0; justify-content: center; min-height: 34px; }
+
+.field-caption { color: var(--text-secondary); font-size: 11px; font-weight: 650; }
+.export-background-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.export-background-button {
+  position: relative;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  color: var(--text-secondary);
+  text-align: left;
+  background: var(--surface-raised);
+  border: 1px solid #343b47;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.export-background-button:hover { color: var(--text); background: #252a32; border-color: var(--border-strong); }
+.export-background-button.selected { color: #fff; background: #26385e; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(113,137,214,.16); }
+.export-background-button:focus-visible, .custom-bg:focus-within { outline: 2px solid #91a8ee; outline-offset: 2px; }
+.export-bg-swatch { width: 25px; height: 25px; flex: 0 0 25px; border: 1px solid rgba(255,255,255,.24); border-radius: 6px; }
+.transparent-bg .export-bg-swatch { background-color: #cbd5e1; background-image: linear-gradient(45deg, #9da9ba 25%, transparent 25%), linear-gradient(-45deg, #9da9ba 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #9da9ba 75%), linear-gradient(-45deg, transparent 75%, #9da9ba 75%); background-position: 0 0, 0 6px, 6px -6px, -6px 0; background-size: 12px 12px; }
+.black-bg .export-bg-swatch { background: #000; }
+.green-bg .export-bg-swatch { background: #00ff00; }
+.export-bg-copy { min-width: 0; display: grid; gap: 2px; }
+.export-bg-copy strong { overflow: hidden; color: inherit; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.export-bg-copy small { overflow: hidden; color: var(--text-muted); font-size: 9px; white-space: nowrap; text-overflow: ellipsis; }
+.custom-bg input[type="color"] { position: absolute; inset: 0; z-index: 1; width: 100% !important; height: 100% !important; padding: 0 !important; opacity: 0; border: 0 !important; cursor: pointer; }

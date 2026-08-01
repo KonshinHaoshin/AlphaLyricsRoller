@@ -55,6 +55,10 @@ pub struct ExportSettings {
     pub format: ExportFormat,
     pub include_audio: bool,
     pub output_path: Option<String>,
+    #[serde(default)]
+    pub background: ExportBackground,
+    #[serde(default = "default_export_background_color")]
+    pub background_color: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -62,6 +66,21 @@ pub struct ExportSettings {
 pub enum ExportFormat {
     Mov,
     Webm,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportBackground {
+    Transparent,
+    Black,
+    Green,
+    Custom,
+}
+
+impl Default for ExportBackground {
+    fn default() -> Self {
+        Self::Transparent
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,6 +134,10 @@ fn default_preview_background() -> String {
 
 fn default_preview_custom_color() -> String {
     "#111827".into()
+}
+
+fn default_export_background_color() -> String {
+    "#00FF00".into()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -194,6 +217,8 @@ impl Default for Project {
                 format: ExportFormat::Webm,
                 include_audio: true,
                 output_path: None,
+                background: ExportBackground::Transparent,
+                background_color: default_export_background_color(),
             },
             translation_settings: TranslationSettings::default(),
             preview_background: default_preview_background(),

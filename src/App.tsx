@@ -8,7 +8,7 @@ import {
   Save, Scissors, Settings2, Trash2, Upload
 } from "lucide-react";
 import { formatTime, parseTime } from "./lib/time";
-import type { AudioInfo, Cue, ModelStatus, Project, PreviewBackground, RenderFrame, RenderItem, TaskEvent, TranslationLayout } from "./types";
+import type { AudioInfo, Cue, ExportBackground, ModelStatus, Project, PreviewBackground, RenderFrame, RenderItem, TaskEvent, TranslationLayout } from "./types";
 
 const newCue = (startMs = 0): Cue => ({
   id: crypto.randomUUID(), startMs, endMs: startMs + 2800, lines: ["新歌词"], translationLines: []
@@ -353,6 +353,7 @@ export default function App() {
 
   const anchor = project.lyricStyle.alignment === "left" ? "start" : project.lyricStyle.alignment === "right" ? "end" : "middle";
   const isBusy = task?.status === "running";
+  const exportLabel = project.exportSettings.background === "transparent" ? "导出透明视频" : "导出视频";
 
   return <div className="app-shell">
     <a className="skip-link" href="#workspace">跳到编辑区</a>
@@ -362,7 +363,7 @@ export default function App() {
       <div className="top-actions">
         <button className="icon-button" onClick={openProject} aria-label="打开项目"><FolderOpen size={18} /></button>
         <button className="button secondary" onClick={saveProject}><Save size={17} />保存</button>
-        <button className="button primary" onClick={exportProject} disabled={isBusy}><Download size={17} />导出透明视频</button>
+        <button className="button primary" onClick={exportProject} disabled={isBusy}><Download size={17} />{exportLabel}</button>
       </div>
     </header>
 
@@ -390,7 +391,7 @@ export default function App() {
       </aside>
 
       <section className="preview-panel" aria-label="预览">
-        <div className="preview-head"><div><span className="eyebrow">实时预览</span><h2>透明字幕画布</h2></div><span className="canvas-meta">{project.canvas.width} × {project.canvas.height} · {project.canvas.frameRate} FPS</span></div>
+        <div className="preview-head"><div><span className="eyebrow">实时预览</span><h2>歌词画布</h2></div><span className="canvas-meta">{project.canvas.width} × {project.canvas.height} · {project.canvas.frameRate} FPS</span></div>
         <div className="stage-wrap"><div className={"stage stage-" + project.previewBackground} style={{ aspectRatio: project.canvas.width + " / " + project.canvas.height, backgroundColor: project.previewBackground === "custom" ? project.previewCustomColor : undefined }}>
           <svg viewBox={"0 0 " + project.canvas.width + " " + project.canvas.height} role="img" aria-label="滚动歌词实时预览">
             <defs>
@@ -502,13 +503,32 @@ function StyleEditor({ project, updateProject }: { project: Project; updateProje
 function ExportSettings({ project, updateProject }: { project: Project; updateProject: (updater: (previous: Project) => Project) => void }) {
   const settings = project.exportSettings;
   const setFormat = (format: "mov" | "webm") => updateProject((previous) => ({ ...previous, exportSettings: { ...previous.exportSettings, format } }));
+  const setBackground = (background: ExportBackground) => updateProject((previous) => ({ ...previous, exportSettings: { ...previous.exportSettings, background } }));
+  const setCustomBackground = (backgroundColor: string) => updateProject((previous) => ({ ...previous, exportSettings: { ...previous.exportSettings, background: "custom", backgroundColor } }));
+  const backgroundNote = settings.background === "transparent"
+    ? "透明背景：保留 Alpha，适合合成。"
+    : settings.background === "green"
+      ? "绿幕背景：输出不透明纯色，适合色键抠像。"
+      : settings.background === "black"
+        ? "黑底：输出不透明纯色，适合直接叠加或后期抠像。"
+        : "自定义纯色：输出不透明背景，适合指定色键。";
   return <section className="editor-section export-section">
-    <span className="section-label">透明导出</span>
+    <span className="section-label">输出设置</span>
     <div className="field-pair"><label>宽度<input type="number" min="64" max="7680" value={project.canvas.width} onChange={(event) => updateProject((previous) => ({ ...previous, canvas: { ...previous.canvas, width: Number(event.target.value) } }))} /></label><label>高度<input type="number" min="64" max="7680" value={project.canvas.height} onChange={(event) => updateProject((previous) => ({ ...previous, canvas: { ...previous.canvas, height: Number(event.target.value) } }))} /></label></div>
     <div className="field-pair"><label>帧率<input type="number" min="1" max="120" value={project.canvas.frameRate} onChange={(event) => updateProject((previous) => ({ ...previous, canvas: { ...previous.canvas, frameRate: Number(event.target.value) } }))} /></label><label>时长（秒）<input type="number" min="1" value={Math.round(project.canvas.durationMs / 1000)} onChange={(event) => updateProject((previous) => ({ ...previous, canvas: { ...previous.canvas, durationMs: Number(event.target.value) * 1000 } }))} /></label></div>
     <div className="format-select"><button className={settings.format === "webm" ? "selected" : ""} onClick={() => setFormat("webm")}><strong>WebM</strong><small>VP9 Alpha · 更小</small></button><button className={settings.format === "mov" ? "selected" : ""} onClick={() => setFormat("mov")}><strong>MOV</strong><small>ProRes 4444 · 剪辑</small></button></div>
+    <span className="field-caption">输出背景</span>
+    <div className="export-background-grid" role="group" aria-label="选择导出背景">
+      <button className={"export-background-button transparent-bg " + (settings.background === "transparent" ? "selected" : "")} onClick={() => setBackground("transparent")} aria-pressed={settings.background === "transparent"}><span className="export-bg-swatch" /><span className="export-bg-copy"><strong>透明</strong><small>保留 Alpha</small></span></button>
+      <button className={"export-background-button black-bg " + (settings.background === "black" ? "selected" : "")} onClick={() => setBackground("black")} aria-pressed={settings.background === "black"}><span className="export-bg-swatch" /><span className="export-bg-copy"><strong>黑底</strong><small>#000000</small></span></button>
+      <button className={"export-background-button green-bg " + (settings.background === "green" ? "selected" : "")} onClick={() => setBackground("green")} aria-pressed={settings.background === "green"}><span className="export-bg-swatch" /><span className="export-bg-copy"><strong>绿幕</strong><small>#00FF00</small></span></button>
+      <label className={"export-background-button custom-bg " + (settings.background === "custom" ? "selected" : "")} role="button" aria-pressed={settings.background === "custom"}>
+        <input type="color" value={settings.backgroundColor} onChange={(event) => setCustomBackground(event.target.value)} aria-label="自定义导出背景颜色" />
+        <span className="export-bg-swatch" style={{ background: settings.backgroundColor }} /><span className="export-bg-copy"><strong>自定义</strong><small>{settings.backgroundColor.toUpperCase()}</small></span>
+      </label>
+    </div>
     <label className="checkbox"><input type="checkbox" checked={settings.includeAudio} disabled={!project.audioPath} onChange={(event) => updateProject((previous) => ({ ...previous, exportSettings: { ...previous.exportSettings, includeAudio: event.target.checked } }))} />包含原始音频</label>
-    <p className="export-note">{project.canvas.width}×{project.canvas.height} · {project.canvas.frameRate} FPS · 透明背景</p>
+    <p className="export-note">{project.canvas.width}×{project.canvas.height} · {project.canvas.frameRate} FPS · {backgroundNote}</p>
   </section>;
 }
 
@@ -528,6 +548,6 @@ function PreviewBackground({ project, updateProject }: { project: Project; updat
         <span />
       </label>
     </div>
-    <p className="export-note">仅影响预览，不会写入导出视频的透明背景。</p>
+    <p className="export-note">仅影响预览，不会写入导出视频；导出底色请在“输出设置”中选择。</p>
   </section>;
 }

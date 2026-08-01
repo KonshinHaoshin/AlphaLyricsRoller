@@ -1,5 +1,6 @@
 export type Alignment = "left" | "center" | "right";
 export type ExportFormat = "mov" | "webm";
+export type ExportBackground = "transparent" | "black" | "green" | "custom";
 export type PreviewBackground = "dark" | "black" | "white" | "checkerboard" | "custom";
 export type TranslationLayout = "original" | "original-translation" | "translation-original" | "translation";
 
@@ -34,7 +35,13 @@ export interface Project {
     activeScale: number;
     transitionMs: number;
   };
-  exportSettings: { format: ExportFormat; includeAudio: boolean; outputPath?: string | null };
+  exportSettings: {
+    format: ExportFormat;
+    includeAudio: boolean;
+    outputPath?: string | null;
+    background: ExportBackground;
+    backgroundColor: string;
+  };
   translationSettings: {
     sourceLanguage: string;
     targetLanguage: string;

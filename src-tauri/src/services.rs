@@ -1,5 +1,5 @@
 use crate::{
-    model::{Cue, ExportFormat, Project},
+    model::{Cue, ExportBackground, ExportFormat, Project},
     renderer, subtitles,
 };
 use anyhow::{bail, Context, Result};
@@ -231,8 +231,12 @@ pub async fn export_video(
         .map_err(display_error)?;
 
     let duration = project.canvas.duration_ms as f64 / 1000.0;
+    let background_color = export_background_color(
+        project.export_settings.background,
+        &project.export_settings.background_color,
+    );
     let color_input = format!(
-        "color=c=black@0.0:s={}x{}:r={}:d={duration},format=rgba",
+        "color=c={background_color}:s={}x{}:r={}:d={duration},format=rgba",
         project.canvas.width, project.canvas.height, project.canvas.frame_rate
     );
     let mut command = Command::new(ffmpeg);
@@ -450,6 +454,19 @@ fn export_format_label(format: ExportFormat) -> &'static str {
     }
 }
 
+fn export_background_color(background: ExportBackground, custom_color: &str) -> String {
+    match background {
+        ExportBackground::Transparent => "black@0.0".into(),
+        ExportBackground::Black => "black@1.0".into(),
+        ExportBackground::Green => "0x00FF00@1.0".into(),
+        ExportBackground::Custom => {
+            let clean = custom_color.trim().trim_start_matches('#');
+            let valid = clean.len() == 6 && clean.bytes().all(|byte| byte.is_ascii_hexdigit());
+            format!("0x{}@1.0", if valid { clean } else { "000000" })
+        }
+    }
+}
+
 async fn has_encoder(ffmpeg: &Path, encoder: &str) -> bool {
     let output = Command::new(ffmpeg)
         .args(["-hide_banner", "-encoders"])
@@ -603,4 +620,33 @@ fn escape_filter_path(path: &Path) -> String {
 
 fn display_error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_background_colors_are_explicit() {
+        assert_eq!(
+            export_background_color(ExportBackground::Transparent, "#ff00ff"),
+            "black@0.0"
+        );
+        assert_eq!(
+            export_background_color(ExportBackground::Black, "#ff00ff"),
+            "black@1.0"
+        );
+        assert_eq!(
+            export_background_color(ExportBackground::Green, "#ff00ff"),
+            "0x00FF00@1.0"
+        );
+        assert_eq!(
+            export_background_color(ExportBackground::Custom, "#1234ab"),
+            "0x1234ab@1.0"
+        );
+        assert_eq!(
+            export_background_color(ExportBackground::Custom, "not-a-color"),
+            "0x000000@1.0"
+        );
+    }
 }
