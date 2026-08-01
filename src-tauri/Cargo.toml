@@ -1,6 +1,6 @@
 [package]
 name = "lyrics-roller"
-version = "0.1.0"
+version = "0.1.1"
 description = "Transparent rolling lyric video editor"
 authors = ["Lyrics Roller"]
 edition = "2021"
