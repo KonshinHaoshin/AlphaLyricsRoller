@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, Download, Eraser, FileAudio,
-  FilePlus2, FileText, FolderOpen, Languages, LoaderCircle, Music2, Pause, Play, Plus,
+  FileText, FolderOpen, Languages, LoaderCircle, Music2, Pause, Play, Plus, RotateCcw,
   Save, Scissors, Settings2, Trash2, Upload
 } from "lucide-react";
 import { formatTime, parseTime } from "./lib/time";
@@ -369,9 +369,9 @@ export default function App() {
 
     <main id="workspace" className="workspace">
       <aside className="cue-panel" aria-label="字幕列表">
-        <div className="panel-title"><div><span className="eyebrow">字幕列表</span><h1>歌词段落</h1></div><button className="icon-button primary-icon" onClick={addCue} aria-label="新增字幕"><Plus size={18} /></button></div>
+        <div className="panel-title"><div className="panel-heading"><h1>字幕</h1><span>{sortedCues.length} 段</span></div><button className="icon-button primary-icon" onClick={addCue} aria-label="新增字幕"><Plus size={18} /></button></div>
         <div className="import-grid">
-          <button className="import-button" onClick={importSubtitles}><FileText size={18} />导入 SRT / ASS</button>
+          <button className="import-button" onClick={importSubtitles} title="支持 SRT、ASS、SSA"><FileText size={18} />导入字幕</button>
           <button className="import-button" onClick={importAudio}><FileAudio size={18} />导入音频</button>
         </div>
         <div className="audio-card">
@@ -391,8 +391,8 @@ export default function App() {
       </aside>
 
       <section className="preview-panel" aria-label="预览">
-        <div className="preview-head"><div><span className="eyebrow">实时预览</span><h2>歌词画布</h2></div><span className="canvas-meta">{project.canvas.width} × {project.canvas.height} · {project.canvas.frameRate} FPS</span></div>
-        <div className="stage-wrap"><div className={"stage stage-" + project.previewBackground} style={{ aspectRatio: project.canvas.width + " / " + project.canvas.height, backgroundColor: project.previewBackground === "custom" ? project.previewCustomColor : undefined }}>
+        <div className="preview-head"><h2>预览</h2><span className="canvas-meta">{project.canvas.width} × {project.canvas.height} · {project.canvas.frameRate} FPS</span></div>
+        <div className="stage-wrap"><div className={"stage stage-" + project.previewBackground} style={{ width: "min(100%, calc((100vh - 224px) * " + (project.canvas.width / project.canvas.height) + "))", aspectRatio: project.canvas.width + " / " + project.canvas.height, backgroundColor: project.previewBackground === "custom" ? project.previewCustomColor : undefined }}>
           <svg viewBox={"0 0 " + project.canvas.width + " " + project.canvas.height} role="img" aria-label="滚动歌词实时预览">
             <defs>
               <linearGradient id="edgeMask" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="black" /><stop offset=".14" stopColor="white" /><stop offset=".86" stopColor="white" /><stop offset="1" stopColor="black" /></linearGradient>
@@ -411,13 +411,13 @@ export default function App() {
           <span className="time-code">{formatTime(currentMs)}</span>
           <input className="scrubber" aria-label="预览时间" type="range" min="0" max={duration} value={currentMs} onChange={(event) => { setIsPlaying(false); setCurrentMs(Number(event.target.value)); }} />
           <span className="time-code muted">{formatTime(duration)}</span>
-          <button className="button ghost" onClick={() => { setIsPlaying(false); setCurrentMs(0); }}><FilePlus2 size={16} />从头播放</button>
+          <button className="button ghost" onClick={() => { setIsPlaying(false); setCurrentMs(0); }}><RotateCcw size={15} />回到开头</button>
         </div>
         {project.audioPath && <audio ref={audio} src={convertFileSrc(project.audioPath)} preload="metadata" />}
       </section>
 
       <aside className="inspector" aria-label="属性检查器">
-        <div className="inspector-head"><Settings2 size={18} /><h2>{selectedCue ? "字幕编辑" : "样式与导出"}</h2></div>
+        <div className="inspector-head"><Settings2 size={18} /><h2>检查器</h2></div>
         {selectedCue && <CueEditor cue={selectedCue} onUpdate={updateSelected} onDelete={removeSelected} onSplit={splitSelected} onMerge={mergeWithNext} />}
         <TranslationEditor project={project} updateProject={updateProject} onImport={importTranslationSubtitles} onClear={clearTranslations} />
         <StyleEditor project={project} updateProject={updateProject} />
